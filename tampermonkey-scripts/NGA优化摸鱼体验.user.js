@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NGA优化摸鱼体验
 // @namespace    https://github.com/kisshang1993/NGA-BBS-Script
-// @version      4.5.10
+// @version      4.5.11
 // @author       HLD
 // @description  NGA论坛显示优化，全面功能增强，优雅的摸鱼
 // @license      MIT
@@ -3479,11 +3479,32 @@
             key: 'excelQuickReply',
             default: true,
             title: '快捷回复摸鱼化',
-            desc: 'Excel模式下将原生快捷回复显示为批注面板，扩展坞回复按钮优先打开快捷回复',
+            desc: 'Excel模式下，扩展坞回复和楼层回复都可打开批注面板',
             menu: 'left'
         },
         isEnabled() {
             return script.setting.normal.excelQuickReply && $('body').hasClass('hld__excel-body')
+        },
+        initFunc() {
+            document.addEventListener('click', event => {
+                if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+                const link = event.target.closest?.('a[href*="post.php?"]')
+                if (link?.origin !== window.location.origin || link.pathname !== '/post.php') return
+                if ((link.target && link.target !== '_self') || link.hasAttribute('download')) return
+                if (!this.isEnabled() || !script.isForms() || unsafeWindow.__APPEMBED) return
+
+                const params = new URLSearchParams(link.search)
+                if (params.get('action') !== 'reply') return
+                const tid = Number(params.get('tid'))
+                const pid = Number(params.get('pid') || NaN)
+                if (!Number.isSafeInteger(tid) || tid <= 0 || !Number.isSafeInteger(pid) || pid < 0) return
+
+                const {commonui, postfunc} = unsafeWindow
+                if (typeof commonui?.openPostWindow !== 'function' || postfunc?.__REPLY === undefined) return
+                // 普通点击走原生快捷回复，保留当前主题和目标楼层。
+                commonui.openPostWindow(event, postfunc.__REPLY, '', tid, pid)
+                event.preventDefault()
+            })
         },
         renderAlwaysFunc() {
             const enabled = this.isEnabled()
@@ -3498,11 +3519,16 @@
                     /回复|发帖|发表|编辑帖子/.test(title)
                 )
                 $el.toggleClass('hld__excel-reply-window', enabled && isReply)
+                $el.toggleClass('hld__excel-post-reply', enabled && isReply && /^回复(?:\s|$)/.test(title))
                 $el.toggleClass('hld__excel-smile-window', enabled && title == '插入表情')
             })
             // 仅标记发表操作，其他按钮（如验证码、关闭、预览）保留原样。
             $('#fast_post_c a, #fast_post_c button, .hld__excel-reply-window a, .hld__excel-reply-window button, .hld__reply-submit').each((index, el) => {
-                $(el).toggleClass('hld__reply-submit', enabled && /^发表回复(?:\s|\(|（|$)/.test($(el).text().trim()))
+                const $el = $(el)
+                const label = $el.text().trim()
+                const isReplySubmit = /^发表回复(?:\s|\(|（|$)/.test(label) ||
+                    ($el.closest('.hld__excel-post-reply').length > 0 && /^提\s*交\(Ctrl\+Enter\)$/.test(label))
+                $el.toggleClass('hld__reply-submit', enabled && isReplySubmit)
             })
         },
         openReply(event) {
@@ -3544,6 +3570,7 @@
         .hld__excel-reply-enabled :is(#fast_post_c, .hld__excel-reply-window) :is(button, input[type="submit"]):hover {border-color:var(--hld-reply-accent) !important;}
         /* 原生内联编辑器中，标题是正文所在 div 的第一个直接子节点。 */
         .hld__excel-reply-enabled #fast_post_c .forumbox > tbody > tr > td > div:has(> textarea) > input:first-child {display:none !important;}
+        .hld__excel-reply-enabled .hld__excel-post-reply input[name="post_subject"] {display:none !important;}
         .hld__excel-reply-enabled #fast_post_c .stdbtn {width:auto !important;min-width:0 !important;margin:0 0 0 auto !important;border:0 !important;}
         .hld__excel-reply-enabled #fast_post_c .stdbtn td {padding:0 !important;border:0 !important;}
         .hld__excel-reply-enabled .hld__reply-submit {display:inline-block !important;min-width:0 !important;min-height:0 !important;width:auto !important;height:auto !important;padding:3px 10px !important;font-size:0 !important;line-height:20px !important;background-image:none !important;}
